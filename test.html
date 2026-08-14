@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Face AI - Test Page</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 20px; }
+  h2 { font-size: 16px; margin-top: 40px; border-top: 1px solid #ddd; padding-top: 20px; }
+  label { display: block; margin-top: 12px; font-weight: bold; font-size: 14px; }
+  input[type=text], input[type=file] { width: 100%; padding: 6px; margin-top: 4px; box-sizing: border-box; }
+  button { margin-top: 16px; padding: 10px 20px; background: #2563eb; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+  button:hover { background: #1d4ed8; }
+  pre { background: #f4f4f4; padding: 12px; border-radius: 4px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; max-height: 300px; overflow-y: auto; }
+  .ok { color: #16a34a; font-weight: bold; }
+  .err { color: #dc2626; font-weight: bold; }
+</style>
+</head>
+<body>
+
+<h1>Face AI Service — Test Page</h1>
+<p>This talks directly to <code>http://127.0.0.1:8000</code>. Make sure the service is running first.</p>
+
+<label>API Key (from your .env file)</label>
+<input type="text" id="apiKey" placeholder="paste API_KEY value here">
+
+<h2>1. Health Check</h2>
+<button onclick="checkHealth()">Check Health</button>
+<pre id="healthResult"></pre>
+
+<h2>2. Enroll (extract face from 3 photos of the same person)</h2>
+<label>Photo 1</label>
+<input type="file" id="photo1" accept="image/*">
+<label>Photo 2</label>
+<input type="file" id="photo2" accept="image/*">
+<label>Photo 3</label>
+<input type="file" id="photo3" accept="image/*">
+<button onclick="enroll()">Enroll</button>
+<pre id="enrollResult"></pre>
+
+<h2>3. Recognize (test a NEW photo of the same person against the enrollment above)</h2>
+<label>New photo to test</label>
+<input type="file" id="testPhoto" accept="image/*">
+<button onclick="recognize()">Recognize</button>
+<pre id="recognizeResult"></pre>
+
+<script>
+const BASE = "http://127.0.0.1:8000";
+let lastEmbedding = null;
+
+function getKey() {
+  const k = document.getElementById('apiKey').value.trim();
+  if (!k) alert("Paste your API key first (from the .env file)");
+  return k;
+}
+
+async function checkHealth() {
+  const el = document.getElementById('healthResult');
+  el.textContent = "Checking...";
+  try {
+    const res = await fetch(`${BASE}/api/health`);
+    const data = await res.json();
+    el.textContent = JSON.stringify(data, null, 2);
+  } catch (e) {
+    el.textContent = "Error: " + e.message + "\n\nIs the service running? Is your browser blocking the request?";
+  }
+}
+
+async function enroll() {
+  const key = getKey();
+  if (!key) return;
+  const el = document.getElementById('enrollResult');
+  const files = [document.getElementById('photo1').files[0],
+                 document.getElementById('photo2').files[0],
+                 document.getElementById('photo3').files[0]].filter(Boolean);
+  if (files.length < 3) { alert("Please select all 3 photos"); return; }
+
+  const formData = new FormData();
+  files.forEach(f => formData.append('files', f));
+
+  el.textContent = "Uploading and processing (this can take a few seconds)...";
+  try {
+    const res = await fetch(`${BASE}/api/enroll`, {
+      method: "POST",
+      headers: { "x-api-key": key },
+      body: formData
+    });
+    const data = await res.json();
+    el.textContent = JSON.stringify(data, null, 2);
+    if (data.success) {
+      lastEmbedding = data.embedding;
+      el.textContent += "\n\n✅ Embedding saved in this page's memory. Now go test step 3.";
+    }
+  } catch (e) {
+    el.textContent = "Error: " + e.message;
+  }
+}
+
+async function recognize() {
+  const key = getKey();
+  if (!key) return;
+  const el = document.getElementById('recognizeResult');
+  const file = document.getElementById('testPhoto').files[0];
+  if (!file) { alert("Please select a photo"); return; }
+  if (!lastEmbedding) { alert("Run step 2 (Enroll) first, so there's something to compare against."); return; }
+
+  const embeddingsPayload = JSON.stringify([
+    { student_id: 1, student_name: "Test Student", embedding: lastEmbedding }
+  ]);
+
+  const formData = new FormData();
+  formData.append('image', file);
+  formData.append('embeddings', embeddingsPayload);
+
+  el.textContent = "Processing...";
+  try {
+    const res = await fetch(`${BASE}/api/recognize`, {
+      method: "POST",
+      headers: { "x-api-key": key },
+      body: formData
+    });
+    const data = await res.json();
+    el.textContent = JSON.stringify(data, null, 2);
+  } catch (e) {
+    el.textContent = "Error: " + e.message;
+  }
+}
+</script>
+
+</body>
+</html>
