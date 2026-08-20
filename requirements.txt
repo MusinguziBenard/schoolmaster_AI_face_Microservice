@@ -4,8 +4,8 @@ python-multipart
 insightface
 onnxruntime
 opencv-python-headless
-numpy<2.0
+numpy
 pillow
 python-dotenv
 pydantic
-streamlit
+gradio
