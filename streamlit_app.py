@@ -3,7 +3,6 @@ import os
 import json
 import time
 import numpy as np
-import cv2
 import logging
 from PIL import Image
 from threading import Thread
@@ -17,6 +16,8 @@ logger = logging.getLogger(__name__)
 @st.cache_resource
 def load_model():
     try:
+        # Import cv2 inside the function to avoid import issues
+        import cv2
         from insightface.app import FaceAnalysis
         logger.info("Loading InsightFace model...")
         face_app = FaceAnalysis(name='buffalo_s')
@@ -64,11 +65,12 @@ async def extract(image: bytes, api_key: str):
     if api_key != API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API Key")
     
-    face_app = load_model()
-    if face_app is None:
-        return {"success": False, "message": "Model not loaded"}
-    
     try:
+        import cv2
+        face_app = load_model()
+        if face_app is None:
+            return {"success": False, "message": "Model not loaded"}
+        
         nparr = np.frombuffer(image, np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         if img is None:
@@ -216,6 +218,7 @@ if uploaded_file:
     with col2:
         if st.button("Extract Embedding"):
             try:
+                import cv2
                 img = np.array(Image.open(uploaded_file))
                 img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
                 faces = face_app.get(img)
@@ -278,6 +281,7 @@ if recognize_file:
     with col6:
         if st.button("Recognize"):
             try:
+                import cv2
                 img = np.array(Image.open(recognize_file))
                 img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
                 faces = face_app.get(img)

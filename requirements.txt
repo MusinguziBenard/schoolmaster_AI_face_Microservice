@@ -4,7 +4,7 @@ python-multipart
 insightface
 onnxruntime
 opencv-python-headless
-numpy
+numpy<2.0
 pillow
 python-dotenv
 pydantic
