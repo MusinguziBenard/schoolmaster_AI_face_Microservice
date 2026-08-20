@@ -1,5 +1,5 @@
 fastapi
-uvicorn
+uvicorn[standard]
 python-multipart
 insightface
 onnxruntime
@@ -8,3 +8,4 @@ numpy
 pillow
 python-dotenv
 pydantic
+streamlit

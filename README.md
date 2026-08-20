@@ -146,3 +146,28 @@ hit issues with only one photo being received.
 - **GPU:** if the machine has an NVIDIA GPU and you want it used, install
   `onnxruntime-gpu` instead of `onnxruntime` in `requirements.txt` and
   set `CTX_ID=0` in `.env`.
+
+
+---
+title: Face Recognition API
+emoji: 🧠
+colorFrom: yellow
+colorTo: blue
+sdk: docker
+app_port: 7860
+---
+
+# Face Recognition API - SchoolMaster
+
+FastAPI application running InsightFace buffalo_l for face recognition.
+
+## API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/health` | GET | Health check |
+| `/api/extract` | POST | Extract face embedding from image |
+| `/api/enroll` | POST | Enroll a student |
+| `/api/recognize` | POST | Recognize a face |
+
+## API Key

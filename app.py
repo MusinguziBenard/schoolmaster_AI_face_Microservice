@@ -1,10 +1,12 @@
-# app.py - Vercel Compatible
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
+# app.py - Gradio SDK compatible
+import gradio as gr
 import os
 import json
-import math
 import time
+import numpy as np
+import cv2
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import List
 import logging
@@ -12,6 +14,7 @@ import logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Initialize FastAPI
 app = FastAPI(title="Face Recognition API")
 
 app.add_middleware(
@@ -22,17 +25,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-API_KEY = os.getenv("API_KEY", "dfdfZrvRjrAGx-27fxp0P0aqS9W5Bb-mT9DFDq_FR58")
-MODEL_NAME = os.getenv("MODEL_NAME", "buffalo_s")
-DETECTION_SIZE = int(os.getenv("DETECTION_SIZE", "320"))
-CONFIDENCE_THRESHOLD = float(os.getenv("CONFIDENCE_THRESHOLD", "0.85"))
-EMBEDDINGS_FILE = "/tmp/embeddings.json"
+API_KEY = "dfdfZrvRjrAGx-27fxp0P0aqS9W5Bb-mT9DFDq_FR58"
+CONFIDENCE_THRESHOLD = 0.85
 
-class EmbeddingData(BaseModel):
-    student_id: int
-    student_name: str
-    embedding: List[float]
-
+# Lazy load InsightFace
 _face_app = None
 
 def get_face_app():
@@ -40,93 +36,57 @@ def get_face_app():
     if _face_app is None:
         try:
             from insightface.app import FaceAnalysis
-            logger.info(f"Loading face model: {MODEL_NAME}")
-            _face_app = FaceAnalysis(name=MODEL_NAME)
-            _face_app.prepare(ctx_id=-1, det_size=(DETECTION_SIZE, DETECTION_SIZE))
-            logger.info("Face model loaded successfully")
+            logger.info("Loading InsightFace model...")
+            _face_app = FaceAnalysis(name='buffalo_l')
+            _face_app.prepare(ctx_id=-1, det_size=(640, 640))
+            logger.info("✅ Face model loaded!")
         except Exception as e:
-            logger.error(f"Failed to load face model: {e}")
+            logger.error(f"Failed to load model: {e}")
             raise
     return _face_app
 
+# FastAPI endpoints
 @app.get("/")
 async def root():
-    return {
-        "service": "Face Recognition API",
-        "status": "running",
-        "version": "1.0.0",
-        "model": MODEL_NAME
-    }
+    return {"service": "Face Recognition", "status": "running"}
 
 @app.get("/api/health")
 async def health_check():
-    return {
-        "status": "healthy",
-        "model_loaded": _face_app is not None,
-        "model_name": MODEL_NAME
-    }
+    return {"status": "healthy", "model_loaded": _face_app is not None}
 
-@app.post("/api/enroll")
-async def enroll(data: EmbeddingData, api_key: str):
+@app.post("/api/extract")
+async def extract_embedding(image: bytes, api_key: str):
     if api_key != API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API Key")
     
-    embeddings = []
-    if os.path.exists(EMBEDDINGS_FILE):
-        with open(EMBEDDINGS_FILE, 'r') as f:
-            embeddings = json.load(f)
-    
-    embeddings = [e for e in embeddings if e['student_id'] != data.student_id]
-    embeddings.append(data.dict())
-    
-    with open(EMBEDDINGS_FILE, 'w') as f:
-        json.dump(embeddings, f)
-    
-    return {"success": True, "message": f"Enrolled {data.student_name}"}
+    try:
+        face_app = get_face_app()
+        nparr = np.frombuffer(image, np.uint8)
+        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        
+        if img is None:
+            return {"success": False, "message": "Could not decode image"}
+        
+        faces = face_app.get(img)
+        if len(faces) == 0:
+            return {"success": False, "message": "No face detected"}
+        
+        embedding = faces[0].embedding.tolist()
+        return {"success": True, "embedding": embedding}
+    except Exception as e:
+        return {"success": False, "message": str(e)}
 
-@app.post("/api/recognize")
-async def recognize(request: dict):
-    embeddings_data = request.get('embeddings', [])
-    query_embedding = request.get('query_embedding', [])
-    
-    if not embeddings_data or not query_embedding:
-        return {"success": False, "message": "Missing embeddings data"}
-    
-    def cosine_similarity(a, b):
-        dot = sum(x*y for x, y in zip(a, b))
-        norm_a = math.sqrt(sum(x*x for x in a))
-        norm_b = math.sqrt(sum(y*y for y in b))
-        return dot / (norm_a * norm_b) if norm_a and norm_b else 0
-    
-    best_match = None
-    best_score = -1
-    
-    for emb in embeddings_data:
-        score = cosine_similarity(query_embedding, emb['embedding'])
-        if score > best_score:
-            best_score = score
-            best_match = emb
-    
-    if best_match and best_score >= CONFIDENCE_THRESHOLD:
-        return {
-            "success": True,
-            "student_id": best_match['student_id'],
-            "student_name": best_match['student_name'],
-            "confidence": best_score
-        }
-    
-    return {"success": False, "message": f"No match found (best: {best_score:.2f})"}
+# Gradio UI (optional web interface)
+def greet(name):
+    return f"Hello {name}! Face Recognition API is running."
 
-@app.get("/api/list_embeddings")
-async def list_embeddings(api_key: str):
-    if api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="Invalid API Key")
-    
-    if os.path.exists(EMBEDDINGS_FILE):
-        with open(EMBEDDINGS_FILE, 'r') as f:
-            return json.load(f)
-    return []
+iface = gr.Interface(
+    fn=greet,
+    inputs=gr.Textbox(label="Your Name"),
+    outputs=gr.Textbox(label="Response"),
+    title="Face Recognition API",
+    description="SchoolMaster Face Recognition Service"
+)
 
-@app.get("/api/ping")
-async def ping():
-    return {"status": "alive", "timestamp": time.time()}
+# For Gradio SDK, we need to expose the FastAPI app
+# and the Gradio interface
