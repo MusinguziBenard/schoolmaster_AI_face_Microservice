@@ -11,28 +11,27 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # ============================================
+# LOAD CONFIG FROM SECRETS
+# ============================================
+API_KEY = st.secrets.get("API_KEY", "dfdfZrvRjrAGx-27fxp0P0aqS9W5Bb-mT9DFDq_FR58")
+CONFIDENCE_THRESHOLD = float(st.secrets.get("CONFIDENCE_THRESHOLD", 0.85))
+MODEL_NAME = st.secrets.get("MODEL_NAME", "buffalo_s")
+
+# ============================================
 # LOAD MODEL (CACHED - ONCE PER SESSION)
 # ============================================
 @st.cache_resource
 def load_model():
     try:
-        # Import cv2 inside the function to avoid import issues
-        import cv2
         from insightface.app import FaceAnalysis
-        logger.info("Loading InsightFace model...")
-        face_app = FaceAnalysis(name='buffalo_s')
-        face_app.prepare(ctx_id=-1, det_size=(320, 320))
+        logger.info(f"Loading InsightFace {MODEL_NAME} model...")
+        face_app = FaceAnalysis(name=MODEL_NAME)
+        face_app.prepare(ctx_id=int(st.secrets.get("CTX_ID", -1)), det_size=(320, 320))
         logger.info("Model loaded successfully!")
         return face_app
     except Exception as e:
         logger.error(f"Failed to load model: {e}")
         return None
-
-# ============================================
-# API KEY
-# ============================================
-API_KEY = "dfdfZrvRjrAGx-27fxp0P0aqS9W5Bb-mT9DFDq_FR58"
-CONFIDENCE_THRESHOLD = 0.85
 
 # ============================================
 # FASTAPI APP
@@ -66,6 +65,7 @@ async def extract(image: bytes, api_key: str):
         raise HTTPException(status_code=401, detail="Invalid API Key")
     
     try:
+        # Import cv2 HERE to avoid startup errors
         import cv2
         face_app = load_model()
         if face_app is None:
@@ -164,7 +164,9 @@ async def list_emb(api_key: str):
 # RUN FASTAPI IN BACKGROUND
 # ============================================
 def run_fastapi():
-    uvicorn.run(app, host="0.0.0.0", port=8000, log_level="error")
+    port = int(st.secrets.get("PORT", 8000))
+    host = st.secrets.get("HOST", "0.0.0.0")
+    uvicorn.run(app, host=host, port=port, log_level="error")
 
 if 'fastapi_started' not in st.session_state:
     thread = Thread(target=run_fastapi, daemon=True)
@@ -177,11 +179,12 @@ if 'fastapi_started' not in st.session_state:
 st.set_page_config(page_title="Face Recognition API", page_icon="🧠", layout="wide")
 
 st.title("🧠 Face Recognition API")
-st.markdown("### Powered by InsightFace")
+st.markdown(f"### Powered by InsightFace ({MODEL_NAME})")
 
 with st.sidebar:
     st.header("📋 API Info")
-    st.markdown(f"**API Key:** `{API_KEY}`")
+    st.markdown(f"**Model:** {MODEL_NAME}")
+    st.markdown(f"**Threshold:** {CONFIDENCE_THRESHOLD}")
     st.markdown("**Status:** ✅ Running")
     st.divider()
     st.header("📚 Endpoints")
@@ -201,6 +204,7 @@ with st.spinner("Loading model..."):
 
 if face_app is None:
     st.error("❌ Failed to load model")
+    st.info("💡 Try refreshing the page")
     st.stop()
 
 st.success("✅ Model loaded!")
