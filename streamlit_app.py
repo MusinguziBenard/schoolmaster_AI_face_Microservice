@@ -6,10 +6,6 @@ import numpy as np
 import cv2
 import logging
 from PIL import Image
-import io
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-import uvicorn
 from threading import Thread
 
 logging.basicConfig(level=logging.INFO)
@@ -20,13 +16,12 @@ logger = logging.getLogger(__name__)
 # ============================================
 @st.cache_resource
 def load_model():
-    """Load InsightFace model once and cache it."""
     try:
         from insightface.app import FaceAnalysis
-        logger.info("Loading InsightFace buffalo_l model...")
+        logger.info("Loading InsightFace model...")
         face_app = FaceAnalysis(name='buffalo_s')
         face_app.prepare(ctx_id=-1, det_size=(320, 320))
-        logger.info("Face model loaded successfully!")
+        logger.info("Model loaded successfully!")
         return face_app
     except Exception as e:
         logger.error(f"Failed to load model: {e}")
@@ -39,8 +34,12 @@ API_KEY = "dfdfZrvRjrAGx-27fxp0P0aqS9W5Bb-mT9DFDq_FR58"
 CONFIDENCE_THRESHOLD = 0.85
 
 # ============================================
-# FASTAPI APP (REST API)
+# FASTAPI APP
 # ============================================
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+import uvicorn
+
 app = FastAPI(title="Face Recognition API")
 
 app.add_middleware(
@@ -165,7 +164,6 @@ async def list_emb(api_key: str):
 def run_fastapi():
     uvicorn.run(app, host="0.0.0.0", port=8000, log_level="error")
 
-# Start FastAPI in a background thread
 if 'fastapi_started' not in st.session_state:
     thread = Thread(target=run_fastapi, daemon=True)
     thread.start()
@@ -174,28 +172,16 @@ if 'fastapi_started' not in st.session_state:
 # ============================================
 # STREAMLIT UI
 # ============================================
-st.set_page_config(
-    page_title="Face Recognition API",
-    page_icon="🧠",
-    layout="wide"
-)
+st.set_page_config(page_title="Face Recognition API", page_icon="🧠", layout="wide")
 
 st.title("🧠 Face Recognition API")
-st.markdown("### Powered by InsightFace buffalo_l")
+st.markdown("### Powered by InsightFace")
 
-# Sidebar for API info
 with st.sidebar:
     st.header("📋 API Info")
-    st.markdown(f"""
-    **API Key:** `{API_KEY}`
-    
-    **Model:** buffalo_l
-    
-    **Status:** ✅ Running
-    """)
-    
+    st.markdown(f"**API Key:** `{API_KEY}`")
+    st.markdown("**Status:** ✅ Running")
     st.divider()
-    
     st.header("📚 Endpoints")
     st.markdown("""
     | Endpoint | Method |
@@ -207,196 +193,121 @@ with st.sidebar:
     | `/api/recognize` | POST |
     | `/api/list` | GET |
     """)
-    
-    st.divider()
-    st.caption("🌐 API running on port 8000")
 
-# Load model
-with st.spinner("Loading face recognition model..."):
+with st.spinner("Loading model..."):
     face_app = load_model()
 
 if face_app is None:
-    st.error("❌ Failed to load model. Please check the logs.")
-    st.info("💡 Try switching to a smaller model like 'buffalo_s' or 'antelope'")
+    st.error("❌ Failed to load model")
     st.stop()
 
-st.success("✅ Model loaded successfully!")
+st.success("✅ Model loaded!")
 
 # ============================================
-# FEATURE: Extract Embedding
+# UI FEATURES
 # ============================================
 st.subheader("🔍 Extract Face Embedding")
+uploaded_file = st.file_uploader("Upload a face image", type=["jpg", "jpeg", "png"])
 
-col1, col2 = st.columns(2)
+if uploaded_file:
+    col1, col2 = st.columns(2)
+    with col1:
+        st.image(uploaded_file, width=300)
+    with col2:
+        if st.button("Extract Embedding"):
+            try:
+                img = np.array(Image.open(uploaded_file))
+                img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+                faces = face_app.get(img)
+                if len(faces) == 0:
+                    st.error("No face detected")
+                else:
+                    embedding = faces[0].embedding.tolist()
+                    st.success(f"Face detected! Confidence: {faces[0].det_score:.2f}")
+                    st.info(f"Embedding length: {len(embedding)}")
+                    st.session_state['current_embedding'] = embedding
+            except Exception as e:
+                st.error(f"Error: {str(e)}")
 
-with col1:
-    uploaded_file = st.file_uploader(
-        "Upload a face image",
-        type=["jpg", "jpeg", "png"],
-        key="extract_upload"
-    )
-    
-    if uploaded_file is not None:
-        image = Image.open(uploaded_file)
-        st.image(image, caption="Uploaded Image", width=300)
-
-with col2:
-    if uploaded_file is not None and st.button("🔄 Extract Embedding", type="primary"):
-        try:
-            img = np.array(Image.open(uploaded_file))
-            img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-            
-            faces = face_app.get(img)
-            
-            if len(faces) == 0:
-                st.error("❌ No face detected in the image")
-            else:
-                embedding = faces[0].embedding.tolist()
-                st.success(f"✅ Face detected! Confidence: {faces[0].det_score:.2f}")
-                st.info(f"📊 Embedding length: {len(embedding)}")
-                
-                st.text_area(
-                    "Embedding preview (first 10 values)",
-                    str(embedding[:10]),
-                    height=100
-                )
-                
-                st.session_state['current_embedding'] = embedding
-                st.session_state['current_image'] = uploaded_file.name
-                
-        except Exception as e:
-            st.error(f"Error: {str(e)}")
-
-# ============================================
-# FEATURE: Enroll Student
-# ============================================
 st.divider()
 st.subheader("📚 Enroll Student")
 
 col3, col4 = st.columns(2)
 
 with col3:
-    student_id = st.number_input("Student ID", min_value=1, step=1, key="enroll_id")
-    student_name = st.text_input("Student Name", key="enroll_name")
+    student_id = st.number_input("Student ID", min_value=1, step=1)
+    student_name = st.text_input("Student Name")
     
-    enroll_embedding = st.text_area(
-        "Paste Embedding (from extraction above)",
-        height=100,
-        key="enroll_embedding"
-    )
-    
-    if st.button("📚 Enroll Student", type="primary"):
-        try:
-            embedding_data = json.loads(enroll_embedding) if enroll_embedding else []
-            
-            if not embedding_data and 'current_embedding' in st.session_state:
-                embedding_data = st.session_state['current_embedding']
-            
-            if not embedding_data:
-                st.error("❌ No embedding provided. Extract a face first.")
-            else:
-                file_path = "/tmp/embeddings.json"
-                embeddings = []
-                if os.path.exists(file_path):
-                    with open(file_path, 'r') as f:
-                        embeddings = json.load(f)
-                
-                embeddings = [e for e in embeddings if e.get('student_id') != student_id]
-                
-                embeddings.append({
-                    "student_id": int(student_id),
-                    "student_name": student_name,
-                    "embedding": embedding_data
-                })
-                
-                with open(file_path, 'w') as f:
-                    json.dump(embeddings, f)
-                
-                st.success(f"✅ Student {student_name} enrolled successfully!")
-                
-        except Exception as e:
-            st.error(f"Error: {str(e)}")
+    if st.button("Enroll Student"):
+        if 'current_embedding' not in st.session_state:
+            st.error("Extract a face first")
+        else:
+            file_path = "/tmp/embeddings.json"
+            embeddings = []
+            if os.path.exists(file_path):
+                with open(file_path, 'r') as f:
+                    embeddings = json.load(f)
+            embeddings = [e for e in embeddings if e.get('student_id') != student_id]
+            embeddings.append({
+                "student_id": int(student_id),
+                "student_name": student_name,
+                "embedding": st.session_state['current_embedding']
+            })
+            with open(file_path, 'w') as f:
+                json.dump(embeddings, f)
+            st.success(f"Student {student_name} enrolled!")
 
 with col4:
-    st.markdown("#### 📋 Currently Enrolled Students")
+    st.markdown("#### Enrolled Students")
     file_path = "/tmp/embeddings.json"
     if os.path.exists(file_path):
         with open(file_path, 'r') as f:
             enrolled = json.load(f)
-        if enrolled:
-            for e in enrolled:
-                st.write(f"• {e.get('student_name')} (ID: {e.get('student_id')})")
-        else:
-            st.info("No students enrolled yet")
-    else:
-        st.info("No students enrolled yet")
+        for e in enrolled:
+            st.write(f"• {e.get('student_name')} (ID: {e.get('student_id')})")
 
-# ============================================
-# FEATURE: Recognize Face
-# ============================================
 st.divider()
 st.subheader("🎯 Recognize Face")
 
-col5, col6 = st.columns(2)
+recognize_file = st.file_uploader("Upload face to recognize", type=["jpg", "jpeg", "png"], key="recognize")
 
-with col5:
-    recognize_file = st.file_uploader(
-        "Upload a face to recognize",
-        type=["jpg", "jpeg", "png"],
-        key="recognize_upload"
-    )
-    
-    if recognize_file is not None:
-        img = Image.open(recognize_file)
-        st.image(img, caption="Face to recognize", width=300)
-
-with col6:
-    if recognize_file is not None and st.button("🎯 Recognize", type="primary"):
-        try:
-            img = np.array(Image.open(recognize_file))
-            img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
-            
-            faces = face_app.get(img)
-            
-            if len(faces) == 0:
-                st.error("❌ No face detected in the image")
-            else:
-                query_embedding = faces[0].embedding.tolist()
-                
-                file_path = "/tmp/embeddings.json"
-                if not os.path.exists(file_path):
-                    st.error("❌ No students enrolled yet")
+if recognize_file:
+    col5, col6 = st.columns(2)
+    with col5:
+        st.image(recognize_file, width=300)
+    with col6:
+        if st.button("Recognize"):
+            try:
+                img = np.array(Image.open(recognize_file))
+                img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
+                faces = face_app.get(img)
+                if len(faces) == 0:
+                    st.error("No face detected")
                 else:
-                    with open(file_path, 'r') as f:
-                        embeddings_data = json.load(f)
-                    
-                    if not embeddings_data:
-                        st.error("❌ No students enrolled yet")
+                    query = faces[0].embedding.tolist()
+                    file_path = "/tmp/embeddings.json"
+                    if not os.path.exists(file_path):
+                        st.error("No students enrolled")
                     else:
+                        with open(file_path, 'r') as f:
+                            data = json.load(f)
                         def cosine(a, b):
-                            dot = sum(x * y for x, y in zip(a, b))
+                            dot = sum(x*y for x,y in zip(a,b))
                             na = np.linalg.norm(a)
                             nb = np.linalg.norm(b)
-                            return dot / (na * nb) if na and nb else 0
-                        
-                        best = None
-                        best_score = -1
-                        
-                        for e in embeddings_data:
-                            score = cosine(query_embedding, e.get('embedding', []))
+                            return dot/(na*nb) if na and nb else 0
+                        best, best_score = None, -1
+                        for e in data:
+                            score = cosine(query, e.get('embedding', []))
                             if score > best_score:
                                 best_score = score
                                 best = e
-                        
                         if best and best_score >= CONFIDENCE_THRESHOLD:
-                            st.success(f"✅ Match found!")
-                            st.info(f"**Student:** {best.get('student_name')}")
-                            st.info(f"**ID:** {best.get('student_id')}")
-                            st.info(f"**Confidence:** {best_score:.2%}")
+                            st.success(f"Match! {best.get('student_name')}")
+                            st.info(f"Confidence: {best_score:.2%}")
                         else:
-                            st.error(f"❌ No match found (best: {best_score:.2%})")
-                            
-        except Exception as e:
-            st.error(f"Error: {str(e)}")
+                            st.error(f"No match (best: {best_score:.2%})")
+            except Exception as e:
+                st.error(f"Error: {str(e)}")
 
-st.caption("Powered by Streamlit Community Cloud | Face Recognition API v1.0")
+st.caption(" Powered by Streamlit Cloud")
