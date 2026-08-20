@@ -1,99 +1,97 @@
 # services/face_service.py
 import cv2
 import numpy as np
-import insightface
-from insightface.app import FaceAnalysis
 import logging
-
 from config import Config
 
 logger = logging.getLogger(__name__)
 
 class FaceService:
+    _instance = None
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super(FaceService, cls).__new__(cls)
+            cls._instance._initialized = False
+        return cls._instance
+    
     def __init__(self):
-        self.app = None
+        if self._initialized:
+            return
+        self._initialized = True
         self._initialize()
     
     def _initialize(self):
-        """Initialize the face recognition model"""
         try:
+            from insightface.app import FaceAnalysis
+            logger.info(f"Loading InsightFace model: {Config.MODEL_NAME}")
             self.app = FaceAnalysis(name=Config.MODEL_NAME)
-            # ctx_id: -1 = CPU, 0 = first GPU. Defaults to CPU to match
-            # the plain `onnxruntime` package in requirements.txt.
             self.app.prepare(ctx_id=Config.CTX_ID, det_size=Config.DETECTION_SIZE)
-            logger.info(
-                f"Face recognition model '{Config.MODEL_NAME}' initialized "
-                f"(ctx_id={Config.CTX_ID}, det_size={Config.DETECTION_SIZE})"
-            )
+            self.ready = True
+            logger.info("Face model loaded successfully!")
         except Exception as e:
-            logger.error(f"Error initializing face recognition: {e}")
+            logger.error(f"Failed to load face model: {e}")
+            self.ready = False
             raise
     
+    def health_check(self):
+        if self.ready:
+            return True, "Face model is ready"
+        return False, "Face model not loaded"
+    
     def extract_face(self, image_bytes):
-        """Extract face embedding from image bytes"""
         try:
             nparr = np.frombuffer(image_bytes, np.uint8)
             img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
             
             if img is None:
-                return None, "Invalid image format"
+                return None, "Could not decode image"
             
             faces = self.app.get(img)
             
             if len(faces) == 0:
                 return None, "No face detected"
             
-            if len(faces) > 1:
-                return None, "Multiple faces detected. Please ensure only one person is in frame."
-            
             face = faces[0]
-            embedding = face.embedding
-            embedding = embedding / np.linalg.norm(embedding)
+            embedding = face.embedding.tolist()
             
             return {
-                'embedding': embedding.tolist(),
-                'bbox': face.bbox.tolist()
+                'embedding': embedding,
+                'detection_score': float(face.det_score)
             }, None
             
         except Exception as e:
-            return None, f"Error extracting face: {str(e)}"
+            logger.error(f"Face extraction error: {e}")
+            return None, str(e)
     
-    def compare_faces(self, face_embedding, stored_embeddings):
-        """Compare face embedding against stored embeddings"""
-        best_match = None
-        best_similarity = 0
-        
-        face_embedding = np.array(face_embedding)
-        face_embedding = face_embedding / np.linalg.norm(face_embedding)
-        
-        for item in stored_embeddings:
-            stored_embedding = np.array(item['embedding'])
-            stored_embedding = stored_embedding / np.linalg.norm(stored_embedding)
-            
-            similarity = np.dot(face_embedding, stored_embedding)
-            
-            if similarity > best_similarity:
-                best_similarity = similarity
-                best_match = item
-        
-        return best_match, best_similarity
-    
-    def health_check(self):
+    def compare_faces(self, query_embedding, stored_embeddings):
         try:
-            if self.app is None:
-                return False, "Model not initialized"
-            return True, "Healthy"
+            query = np.array(query_embedding)
+            best_match = None
+            best_score = -1
+            
+            for emb in stored_embeddings:
+                if 'embedding' not in emb:
+                    continue
+                
+                stored = np.array(emb['embedding'])
+                norm_query = query / (np.linalg.norm(query) + 1e-8)
+                norm_stored = stored / (np.linalg.norm(stored) + 1e-8)
+                score = np.dot(norm_query, norm_stored)
+                
+                if score > best_score:
+                    best_score = score
+                    best_match = emb
+            
+            return best_match, best_score
+            
         except Exception as e:
-            return False, str(e)
+            logger.error(f"Face comparison error: {e}")
+            return None, 0
 
-
-# --- Singleton accessor -----------------------------------------------
-# The model is large and slow to load (~seconds, significant RAM/VRAM).
-# Every router used to instantiate its own FaceService(), which loaded
-# the model 4 separate times. Use one shared instance instead.
 _face_service_instance = None
 
-def get_face_service() -> "FaceService":
+def get_face_service():
     global _face_service_instance
     if _face_service_instance is None:
         _face_service_instance = FaceService()

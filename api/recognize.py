@@ -1,7 +1,7 @@
 # api/recognize.py
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException, Header
 from services.face_service import get_face_service
-import config
+from config import Config
 import json
 import logging
 
@@ -15,7 +15,7 @@ async def recognize_face(
     embeddings: str = Form(...),
     image: UploadFile = File(...)
 ):
-    if x_api_key != config.Config.API_KEY:
+    if x_api_key != Config.API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API key")
     
     try:
@@ -54,7 +54,7 @@ async def recognize_face(
             stored_embeddings
         )
         
-        if best_match and confidence >= config.Config.CONFIDENCE_THRESHOLD:
+        if best_match and confidence >= Config.CONFIDENCE_THRESHOLD:
             return {
                 "success": True,
                 "message": "Face recognized successfully",

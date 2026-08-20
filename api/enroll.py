@@ -1,7 +1,7 @@
 # api/enroll.py
-from fastapi import APIRouter, File, UploadFile, Form, HTTPException, Header
+from fastapi import APIRouter, File, UploadFile, HTTPException, Header
 from services.face_service import get_face_service
-import config
+from config import Config
 import logging
 import numpy as np
 
@@ -14,7 +14,7 @@ async def enroll_face(
     x_api_key: str = Header(...),
     files: list[UploadFile] = File(...)
 ):
-    if x_api_key != config.Config.API_KEY:
+    if x_api_key != Config.API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API key")
     
     try:

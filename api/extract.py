@@ -1,9 +1,8 @@
 # api/extract.py
-from fastapi import APIRouter, File, UploadFile, Form, HTTPException, Header
+from fastapi import APIRouter, File, UploadFile, HTTPException, Header
 from services.face_service import get_face_service
-import config
+from config import Config
 import logging
-import numpy as np
 
 router = APIRouter()
 face_service = get_face_service()
@@ -14,7 +13,7 @@ async def extract_embedding(
     x_api_key: str = Header(...),
     files: list[UploadFile] = File(...)
 ):
-    if x_api_key != config.Config.API_KEY:
+    if x_api_key != Config.API_KEY:
         raise HTTPException(status_code=401, detail="Invalid API key")
     
     try:
@@ -43,6 +42,7 @@ async def extract_embedding(
                 "quality": 0
             }
         
+        import numpy as np
         avg_embedding = np.mean(embeddings, axis=0)
         avg_embedding = avg_embedding / np.linalg.norm(avg_embedding)
         
